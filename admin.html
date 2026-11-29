@@ -1,0 +1,45 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>Admin | Oreofeoluwa African Textile</title><link rel="stylesheet" href="css/style.css"></head>
+<body style="background:var(--bg)"><header><div class="wrap"><span class="logo">Admin Dashboard</span><a class="btn sm alt" id="out" hidden>Log out</a></div></header>
+<div class="wrap" style="max-width:640px">
+<div id="login" class="box" hidden><h2>Log in</h2><label>Email</label><input id="em" type="email"><label>Password</label><input id="pw" type="password"><p style="margin-top:14px"><button class="btn" id="li">Log in</button></p><p id="err" class="out"></p></div>
+<div id="dash" hidden>
+<div class="box"><h2 id="ft">Add New Fabric</h2><input type="hidden" id="id">
+<label>Fabric name</label><input id="name" placeholder="Royal Purple Ankara">
+<label>Category</label><select id="cat"></select>
+<label>Price (₦)</label><input id="price" type="number" inputmode="numeric" placeholder="35000">
+<label>Length</label><input id="len" placeholder="6 yards">
+<label>Colour</label><input id="col" placeholder="Purple">
+<label>Description</label><textarea id="desc" rows="3"></textarea>
+<label>Images (up to 5 — first is the main picture)</label><input id="files" type="file" accept="image/*" multiple><div class="pv" id="pv"></div>
+<label class="chk"><input type="checkbox" id="av" checked> Available</label><label class="chk"><input type="checkbox" id="feat"> Show on homepage (featured)</label>
+<p style="margin-top:16px"><button class="btn" id="save">Publish</button> <button class="btn alt" id="clr">Clear</button></p><p id="msg" class="meta"></p></div>
+<h2>Your Fabrics</h2><div class="box" id="list"></div></div></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script><script src="js/config.js"></script>
+<script>
+const C=CONFIG,$=s=>document.querySelector(s);
+if(!C.SUPABASE_URL){document.body.insertAdjacentHTML('beforeend','<p class="wrap">Add your Supabase URL and key in js/config.js first.</p>')}
+else{const sb=supabase.createClient(C.SUPABASE_URL,C.SUPABASE_KEY);let imgs=[],rows=[];
+$('#cat').innerHTML=C.CATEGORIES.map(c=>`<option>${c}</option>`).join('');
+const msg=t=>$('#msg').textContent=t,esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+async function init(){const{data:{session}}=await sb.auth.getSession();$('#login').hidden=!!session;$('#dash').hidden=!session;$('#out').hidden=!session;if(session)refresh()}
+$('#li').onclick=async()=>{const{error}=await sb.auth.signInWithPassword({email:$('#em').value,password:$('#pw').value});$('#err').textContent=error?error.message:'';init()};
+$('#out').onclick=async()=>{await sb.auth.signOut();init()};
+async function refresh(){const{data}=await sb.from('fabrics').select('*').order('created_at',{ascending:false});rows=data||[];
+$('#list').innerHTML=rows.map(f=>`<div class="row">${f.images[0]?`<img src="${esc(f.images[0])}">`:'<div class="ph">—</div>'}<div><b>${esc(f.name)}</b><div class="meta">${esc(f.category)} · ₦${Number(f.price).toLocaleString()} · ${esc(f.length)}${f.available?'':' · <span class=out>unavailable</span>'}</div></div><button class="btn sm alt" onclick="edit('${f.id}')">Edit</button><button class="btn sm red" onclick="del('${f.id}')">Delete</button></div>`).join('')||'<p class="meta">No fabrics yet.</p>'}
+function pv(){$('#pv').innerHTML=imgs.map((u,i)=>`<div><img src="${esc(u)}"><button onclick="rm(${i})">×</button></div>`).join('')}
+window.rm=i=>{imgs.splice(i,1);pv()};
+window.edit=id=>{const f=rows.find(x=>x.id==id);$('#id').value=f.id;$('#name').value=f.name;$('#cat').value=f.category;$('#price').value=f.price;$('#len').value=f.length;$('#col').value=f.colour||'';$('#desc').value=f.description||'';$('#av').checked=f.available;$('#feat').checked=f.featured;imgs=[...f.images];pv();$('#ft').textContent='Edit Fabric';scrollTo(0,0)};
+window.del=async id=>{if(!confirm('Delete this fabric?'))return;await sb.from('fabrics').delete().eq('id',id);refresh()};
+function clr(){['id','name','price','len','col','desc'].forEach(k=>$('#'+k).value='');$('#files').value='';imgs=[];pv();$('#av').checked=true;$('#feat').checked=false;$('#ft').textContent='Add New Fabric'}
+$('#clr').onclick=clr;
+function shrink(file){return new Promise(r=>{const i=new Image();i.onload=()=>{const s=Math.min(1,1200/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*s;c.height=i.height*s;c.getContext('2d').drawImage(i,0,0,c.width,c.height);c.toBlob(r,'image/jpeg',.82)};i.src=URL.createObjectURL(file)})}
+$('#files').onchange=async e=>{const fs=[...e.target.files].slice(0,5-imgs.length);if(!fs.length)return;msg('Uploading images…');
+for(const f of fs){const b=await shrink(f),p=Date.now()+Math.random().toString(36).slice(2,7)+'.jpg';const{error}=await sb.storage.from('fabrics').upload(p,b,{contentType:'image/jpeg'});if(error){msg(error.message);return}imgs.push(sb.storage.from('fabrics').getPublicUrl(p).data.publicUrl)}
+$('#files').value='';pv();msg('')};
+$('#save').onclick=async()=>{if(!$('#name').value||!$('#price').value||!$('#len').value)return msg('Please fill name, price and length.');
+const row={name:$('#name').value.trim(),category:$('#cat').value,price:+$('#price').value,length:$('#len').value.trim(),colour:$('#col').value.trim(),description:$('#desc').value.trim(),available:$('#av').checked,featured:$('#feat').checked,images:imgs.slice(0,5)};
+const id=$('#id').value;const{error}=id?await sb.from('fabrics').update(row).eq('id',id):await sb.from('fabrics').insert(row);
+if(error)return msg(error.message);clr();msg('Saved ✓');refresh()};
+init()}
+</script></body></html>
